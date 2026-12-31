@@ -11,14 +11,20 @@ router.get("/", async (req, res) => {
   const page = Math.max(1, Number(req.query.page) || 1);
   const parPage = Math.min(100, Number(req.query.parPage) || 25);
 
+  // ?service=digyo-pos : seulement les demandes de démo digyo-pos, envoyées par le site avec le
+  // service « digyo-pos (démonstration) » (voir DemandeDemoModal.jsx côté digyo-site).
+  const service = typeof req.query.service === "string" ? req.query.service.trim() : "";
+  const where = service ? { service: { startsWith: service } } : {};
+
   const [messages, total, unread] = await Promise.all([
     prisma.contactMessage.findMany({
+      where,
       orderBy: { createdAt: "desc" },
       skip: (page - 1) * parPage,
       take: parPage,
     }),
-    prisma.contactMessage.count(),
-    prisma.contactMessage.count({ where: { read: false } }),
+    prisma.contactMessage.count({ where }),
+    prisma.contactMessage.count({ where: { ...where, read: false } }),
   ]);
 
   res.json({ messages: messages.map(serializeContactMessage), total, unread, page, parPage });
