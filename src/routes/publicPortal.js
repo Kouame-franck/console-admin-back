@@ -16,7 +16,7 @@ import { publicMutationLimiter, analyticsIngestLimiter } from "../middleware/rat
 import { MODULES, LIMITES } from "../lib/catalogue.js";
 import { activerOffre, initierAbonnement, verifierEtTraiter, enregistrerReferenceExterne } from "../lib/billing.js";
 import { jetonDepuisWebhook } from "../lib/paiement/index.js";
-import { emailDisponibleSschool } from "../lib/sschoolSync.js";
+import { emailDisponibleSschool, creerAccesDemo } from "../lib/sschoolSync.js";
 
 const router = Router();
 const toDateStr = (date) => (date ? date.toISOString().slice(0, 10) : null);
@@ -406,9 +406,9 @@ async function reponseStatut({ pending, statut, resultat, dejaTraite }) {
   };
 }
 
-// Compte test s-school (démo unique et partagée, voir DEMO_SSCHOOL_* dans .env) : capture le
-// lead — nom, email, téléphone — puis remet les identifiants partagés. Ne provisionne jamais
-// rien ; c'est ce qui distingue ce chemin du signup payant juste en dessous.
+// Compte test s-school : capture le lead — nom, email, téléphone — puis remet un accès personnel
+// (login + mot de passe propres à cette demande, 24 h) au compte de démonstration, créé par
+// sschool. Ne provisionne jamais d'établissement ; c'est ce qui distingue ce chemin du signup payant juste en dessous.
 router.post("/demo/acceder", publicMutationLimiter, requirePortalKey, async (req, res) => {
   const { nom, email, telephone } = req.body || {};
   const manquants = ["nom", "email", "telephone"].filter((c) => !req.body?.[c]);
@@ -416,15 +416,22 @@ router.post("/demo/acceder", publicMutationLimiter, requirePortalKey, async (req
     return res.status(400).json({ error: `Champs requis manquants : ${manquants.join(", ")}.` });
   }
 
-  if (!process.env.DEMO_SSCHOOL_LOGIN || !process.env.DEMO_SSCHOOL_PASSWORD) {
-    return res.status(503).json({ error: "Compte de démonstration indisponible pour le moment." });
+  // Le lead est gardé même si l'accès ne peut pas être créé : la personne reste à rappeler.
+  const lead = await prisma.demoLead.create({ data: { nom, email, telephone } });
+
+  let acces;
+  try {
+    acces = await creerAccesDemo(lead.id);
+  } catch (err) {
+    console.error("Création de l'accès démo s-school impossible :", err.message);
+    return res.status(503).json({ error: "Compte de démonstration indisponible pour le moment. Réessayez dans quelques minutes." });
   }
 
-  await prisma.demoLead.create({ data: { nom, email, telephone } });
-
   res.json({
-    login: process.env.DEMO_SSCHOOL_LOGIN,
-    password: process.env.DEMO_SSCHOOL_PASSWORD,
+    login: acces.login,
+    password: acces.password,
+    dureeHeures: acces.dureeHeures,
+    activationJours: acces.activationJours,
     url: process.env.SSCHOOL_LOGIN_URL,
   });
 });

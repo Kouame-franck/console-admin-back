@@ -107,3 +107,28 @@ export async function fetchSurveillancePaiements() {
   }
   return res.json();
 }
+
+// Accès personnel au compte de démonstration : login + mot de passe propres à une demande, valables
+// 24 h à partir de la première connexion (voir utils/accesDemo.js côté sschool).
+export async function creerAccesDemo(reference) {
+  const res = await fetch(`${process.env.SSCHOOL_SYNC_URL}/admin-sync/demo/acces`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-admin-sync-key": process.env.SSCHOOL_SYNC_API_KEY },
+    body: JSON.stringify({ reference: String(reference) }),
+    signal: AbortSignal.timeout(8000),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.login) throw new Error(data?.message || `Accès démo : sschool a répondu ${res.status}.`);
+  return data;
+}
+
+// Suivi des accès démo, par identifiant de demande : statut, première connexion, nombre de connexions.
+export async function fetchAccesDemo(references) {
+  if (references.length === 0) return [];
+  const res = await fetch(`${process.env.SSCHOOL_SYNC_URL}/admin-sync/demo/acces?references=${references.join(",")}`, {
+    headers: { "x-admin-sync-key": process.env.SSCHOOL_SYNC_API_KEY },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!res.ok) throw new Error(`Suivi des accès démo indisponible (${res.status}).`);
+  return res.json();
+}
